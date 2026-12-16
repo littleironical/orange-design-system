@@ -1,0 +1,14 @@
+Orange Library — one-time setup
+
+1. Extract the ZIP. Put its contents at the root of a new GitHub repository, including the hidden .github/workflows/library.yml. Use GitHub Desktop to publish the folder if preferred. The site/ directory contains the existing website. Use a repository and Pages audience appropriate for your library. GitHub Pages can be public even for private repositories. Enable Pages only if that audience is acceptable. Under Settings > Pages, choose GitHub Actions as the source.
+
+2. In GitHub Settings for this repository > Secrets and variables > Actions, add two repository secrets. FIGMA_READ_TOKEN is a Figma personal access token with library_content:read and file_content:read. OPENAI_API_KEY is an OpenAI API key with API billing. Keep tokens out of files. In Actions, run Orange Library manually on the default branch first. Confirm that all three jobs succeed and open the deployment URL. If a job fails, inspect that step before connecting Figma.
+
+3. In Cloudflare Workers & Pages, create a Worker, open Edit code and replace the example with worker.mjs. Save and deploy. Under Settings > Variables and Secrets, add GITHUB_REPO as plain text in owner/repository format. Add DISPATCH_TOKEN as a secret, using a GitHub fine-grained token restricted to this repository with Contents read and write. Add FIGMA_PASSCODE as a secret, using a random 32–64 character value from a password manager. Deploy the settings. Your endpoint is the Worker HTTPS URL with /figma appended. An ordinary browser visit sends GET and will return 404 by design.
+
+4. Open PowerShell in the extracted folder. Run .\register.ps1 once. Enter the endpoint, a Figma personal access token with webhooks:write and the same FIGMA_PASSCODE. You need edit permission on the file. Record the returned webhook ID. Check the Worker logs for a successful POST from Figma's PING. This does not run Codex. Avoid registering duplicate webhooks.
+
+5. Publish a real library change. Verify a new Orange Library run in GitHub Actions, then visit the Pages URL and test the changed variant. No local app needs to stay open. Monitor token expirations. GitHub Actions and OpenAI API use may incur charges.
+
+Scope and limitations
+This starter rebuilds the Pages deployment from the repository baseline each run. It does not commit generated changes. It fetches the published inventory, then current file node geometry. Unpublished edits inside published sets may appear. For strict publish fidelity, use a verified release snapshot before running generation. Separate publish events may cause more than one run. Automated checks cover static output and JS syntax, not visual correctness. Add browser regression tests and event deduplication before relying on it for production. The previous Pages deployment remains live when a job fails. To pause, disable the workflow in Actions.
