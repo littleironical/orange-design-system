@@ -1,0 +1,65 @@
+name: Orange Library
+on:
+  repository_dispatch:
+    types: [figma-library-publish]
+  workflow_dispatch:
+concurrency:
+  group: orange-library
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Read Figma
+        run: node snapshot.mjs
+        env:
+          FIGMA_READ_TOKEN: ${{ secrets.FIGMA_READ_TOKEN }}
+      - uses: openai/codex-action@v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          sandbox: workspace-write
+          prompt-file: instructions.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate
+          path: site/
+          if-no-files-found: error
+  validate:
+    needs: generate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate
+          path: site
+      - name: Check static files
+        run: |
+          test -s site/index.html
+          find site -name '*.js' -exec node --check {} \; -print > checked.txt
+          test "$(wc -l < checked.txt)" -eq "$(find site -name '*.js' | wc -l)"
+          test -s site/coverage.json
+          node -e "const c=require('./site/coverage.json'); if(!Array.isArray(c)||!c.length) process.exit(1)"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+  deploy:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v4
