@@ -3,13 +3,53 @@ on:
   repository_dispatch:
     types: [figma-library-publish]
   workflow_dispatch:
+  schedule:
+    - cron: '7,37 * * * *'
 concurrency:
   group: orange-library
   cancel-in-progress: false
 permissions:
   contents: read
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+      digest: ${{ steps.compare.outputs.digest }}
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Compare published Figma inventory with live site
+        id: compare
+        env:
+          FIGMA_READ_TOKEN: ${{ secrets.FIGMA_READ_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {createHash} from 'node:crypto';
+          import {appendFileSync} from 'node:fs';
+          const items = [];
+          for (const type of ['component_sets', 'components']) {
+            const result = await fetch('https://api.figma.com/v1/files/I5hXcTHZqKr1ON8GFVzxHV/' + type, {
+              headers: {'X-Figma-Token': process.env.FIGMA_READ_TOKEN},
+              redirect: 'error'
+            });
+            if (!result.ok) throw new Error('Figma HTTP ' + result.status);
+            for (const item of (await result.json()).meta[type]) {
+              items.push(JSON.stringify([type, item.key, item.name, item.updated_at, item.description]));
+            }
+          }
+          if (!items.length) throw new Error('Empty library. Check Figma access.');
+          const digest = createHash('sha256').update(JSON.stringify(items.sort())).digest('hex');
+          const live = await fetch('https://littleironical.github.io/orange-design-system/library-version.txt?t=' + Date.now());
+          if (!live.ok && live.status !== 404) throw new Error('Pages HTTP ' + live.status);
+          const changed = process.env.GITHUB_EVENT_NAME !== 'schedule' || (await live.text()).trim() !== digest;
+          appendFileSync(process.env.GITHUB_OUTPUT, 'changed=' + changed + '\ndigest=' + digest + '\n');
+          console.log(changed ? 'Refresh requested' : 'Published library unchanged');
+          NODE
   generate:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -46,6 +86,8 @@ jobs:
           const missing = [...sets, ...components].filter(item => !keys.has(item.key));
           if (missing.length) throw new Error('Missing published keys: ' + missing.length);
           NODE
+      - name: Record published library version
+        run: echo "${{ needs.check.outputs.digest }}" > site/library-version.txt
       - uses: actions/upload-artifact@v4
         with:
           name: candidate
@@ -81,4 +123,6 @@ jobs:
     steps:
       - id: publish
         uses: actions/deploy-pages@v4
+
+
 
