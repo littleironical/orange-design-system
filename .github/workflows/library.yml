@@ -16,18 +16,36 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - name: Read Figma
         run: node snapshot.mjs
         env:
           FIGMA_READ_TOKEN: ${{ secrets.FIGMA_READ_TOKEN }}
-      - uses: openai/codex-action@v1
-        with:
-          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-          sandbox: workspace-write
-          prompt-file: instructions.txt
+      - name: Install Claude Code
+        run: npm install --global @anthropic-ai/claude-code@2.1.351
+      - name: Generate documentation with Claude Code
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo "::error::Add CLAUDE_CODE_OAUTH_TOKEN in repository Actions secrets."
+            exit 1
+          fi
+          claude -p "Follow instructions.txt. Read inventory.json and artwork.json. Include every key from both sets and components in coverage.json, including variant keys. Write only inside site/. Validate by inspecting your output. GitHub runs syntax checks separately. Return a short status without design data." \
+            --tools "Read,Glob,Grep,Edit,Write" \
+            --allowedTools "Read" "Glob" "Grep" "Edit(./site/**)" "Write(./site/**)"
+      - name: Verify published inventory
+        run: |
+          node --input-type=module <<'NODE'
+          import {readFileSync} from 'node:fs';
+          const read = path => JSON.parse(readFileSync(path, 'utf8'));
+          const {sets, components} = read('inventory.json');
+          const keys = new Set(read('site/coverage.json'));
+          const missing = [...sets, ...components].filter(item => !keys.has(item.key));
+          if (missing.length) throw new Error('Missing published keys: ' + missing.length);
+          NODE
       - uses: actions/upload-artifact@v4
         with:
           name: candidate
@@ -63,3 +81,4 @@ jobs:
     steps:
       - id: publish
         uses: actions/deploy-pages@v4
+
