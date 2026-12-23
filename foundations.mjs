@@ -45,13 +45,25 @@ export function extract([colors,type,icons,...chrome]){
  return f
 }
 if(process.argv[1]?.endsWith('foundations.mjs')){
- const docs=[]
- for(const batch of [ids.filter(id=>id!==ids[2]),[ids[2]]]){
+ // The dashboard title supplies both theme ink and heading typography.
+ // Fetch each node once, then resolve every role in its original order.
+ const byId=new Map()
+ for(const batch of [[...new Set(ids.filter(id=>id!==ids[2]))],[ids[2]]]){
  const url='https://api.figma.com/v1/files/I5hXcTHZqKr1ON8GFVzxHV/nodes?ids='+batch.join(',')+(batch.length===1?'&geometry=paths':'')
  const response=await fetch(url,{headers:{'X-Figma-Token':process.env.FIGMA_READ_TOKEN},redirect:'error'})
  if(!response.ok)throw Error('Figma foundations HTTP '+response.status)
  const {nodes}=await response.json()
- for(const id of batch)docs[ids.indexOf(id)]=nodes[id].document
+ for(const id of batch){
+   const doc=nodes?.[id]?.document
+   if(!doc)throw Error('Missing Figma node '+id+' — check the layer ID in foundations.mjs')
+   byId.set(id,doc)
+ }
+ }
+ const docs=ids.map(id=>byId.get(id))
+ for(const id of ids.slice(7)){
+   const style=byId.get(id).style
+   if(!style?.fontFamily||!Number.isFinite(style.fontSize)||!Number.isFinite(style.fontWeight))
+     throw Error('Incomplete Figma text style on layer '+id)
  }
  const f=extract(docs)
  console.log('Foundation counts',f.colors.length,f.types.length,f.icons.length)
